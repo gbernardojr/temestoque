@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   ImagePlus,
   ImageOff,
+  KeyRound,
   LogIn,
   Package,
   Pencil,
@@ -164,7 +165,140 @@ export function LoginPage({ onLogin }) {
             <LogIn size={18} aria-hidden="true" /> {submitting ? 'Entrando...' : 'Entrar'}
           </button>
         </form>
+        <p><Link className="text-link" to="/esqueci-senha"><KeyRound size={15} aria-hidden="true" /> Esqueci minha senha</Link></p>
         <p>Não tem conta? <Link className="text-link" to="/cadastro" state={location.state}>Criar conta</Link></p>
+      </section>
+    </div>
+  );
+}
+
+export function ForgotPasswordPage({ onResetPassword }) {
+  const [email, setEmail] = useState('');
+  const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [sent, setSent] = useState(false);
+
+  async function handleSubmit(event) {
+    event.preventDefault();
+    if (submitting) return;
+    setError('');
+    setSubmitting(true);
+    try {
+      await onResetPassword(email);
+      setSent(true);
+    } catch (err) {
+      setError(errorMessage(err, 'Não foi possível enviar o e-mail de redefinição.'));
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <div className="auth-layout">
+      <section className="auth-side">
+        <h1>Tem Estoque</h1>
+        <p>Recupere o acesso à sua conta pelo e-mail cadastrado.</p>
+      </section>
+      <section className="auth-card" aria-labelledby="forgot-title">
+        <h2 id="forgot-title">Esqueci minha senha</h2>
+        {sent ? (
+          <>
+            <Alert type="success">Se este e-mail estiver cadastrado, enviaremos um link para redefinir sua senha.</Alert>
+            <p className="muted">Confira também a caixa de spam. O link expira conforme a configuração do Supabase.</p>
+            <Link className="button primary" to="/entrar"><ArrowLeft size={18} aria-hidden="true" /> Voltar para login</Link>
+          </>
+        ) : (
+          <>
+            <p className="muted">Informe o e-mail da sua conta de cliente ou administrador.</p>
+            <Alert>{error}</Alert>
+            <form className="auth-form" onSubmit={handleSubmit}>
+              <div className="field">
+                <label className="field-label" htmlFor="forgot-email">E-mail</label>
+                <input className="field-input" id="forgot-email" type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} />
+              </div>
+              <button className="button primary" type="submit" disabled={submitting}>
+                <KeyRound size={18} aria-hidden="true" /> {submitting ? 'Enviando...' : 'Enviar link de redefinição'}
+              </button>
+            </form>
+            <p><Link className="text-link" to="/entrar">Voltar para login</Link></p>
+          </>
+        )}
+      </section>
+    </div>
+  );
+}
+
+export function UpdatePasswordPage({ auth, onUpdatePassword }) {
+  const navigate = useNavigate();
+  const [form, setForm] = useState({ password: '', confirmPassword: '' });
+  const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [updated, setUpdated] = useState(false);
+
+  async function handleSubmit(event) {
+    event.preventDefault();
+    if (submitting) return;
+    setError('');
+    if (form.password.length < 8 || form.password.length > 72) {
+      setError('A senha deve conter entre 8 e 72 caracteres.');
+      return;
+    }
+    if (form.password !== form.confirmPassword) {
+      setError('As senhas não coincidem.');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await onUpdatePassword(form.password);
+      setUpdated(true);
+      setForm({ password: '', confirmPassword: '' });
+    } catch (err) {
+      setError(errorMessage(err, 'Não foi possível atualizar a senha.'));
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  if (auth.initializing) return <div className="page-container loading">Validando o link de redefinição...</div>;
+
+  return (
+    <div className="auth-layout">
+      <section className="auth-side">
+        <h1>Tem Estoque</h1>
+        <p>Defina uma nova senha segura para sua conta.</p>
+      </section>
+      <section className="auth-card" aria-labelledby="update-password-title">
+        <h2 id="update-password-title">Atualizar senha</h2>
+        {updated ? (
+          <>
+            <Alert type="success">Senha atualizada com sucesso.</Alert>
+            <button className="button primary" type="button" onClick={() => navigate(auth.profile?.role === 'admin' ? '/administracao' : '/minhas-sobras')}>Continuar</button>
+          </>
+        ) : !auth.session ? (
+          <>
+            <Alert type="info">Abra o link enviado para o seu e-mail para redefinir a senha. Se ele expirou, solicite outro.</Alert>
+            <Link className="button primary" to="/esqueci-senha">Solicitar novo link</Link>
+          </>
+        ) : (
+          <>
+            <p className="muted">Use uma senha que você não utilize em outros serviços.</p>
+            <Alert>{error}</Alert>
+            <form className="auth-form" onSubmit={handleSubmit}>
+              <div className="field">
+                <label className="field-label" htmlFor="update-password">Nova senha</label>
+                <input className="field-input" id="update-password" type="password" autoComplete="new-password" minLength="8" maxLength="72" required value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} />
+                <small className="muted">Entre 8 e 72 caracteres.</small>
+              </div>
+              <div className="field">
+                <label className="field-label" htmlFor="confirm-update-password">Confirmar nova senha</label>
+                <input className="field-input" id="confirm-update-password" type="password" autoComplete="new-password" minLength="8" maxLength="72" required value={form.confirmPassword} onChange={(event) => setForm({ ...form, confirmPassword: event.target.value })} />
+              </div>
+              <button className="button primary" type="submit" disabled={submitting}>
+                <KeyRound size={18} aria-hidden="true" /> {submitting ? 'Atualizando...' : 'Atualizar senha'}
+              </button>
+            </form>
+          </>
+        )}
       </section>
     </div>
   );
@@ -646,113 +780,6 @@ export function ListingFormPage({ initial, profile, onSave, isEdit, commissionRa
           </div>
         </form>
       </div>
-    </div>
-  );
-}
-
-export function AdminPage({ profiles, listings, loading, onToggleProfile, onDelete }) {
-  const [error, setError] = useState('');
-  const [pending, setPending] = useState(null);
-  const profileItems = Array.isArray(profiles) ? profiles : [];
-  const listingItems = Array.isArray(listings) ? listings : [];
-  const availableCount = listingItems.filter((listing) => normalizeStatus(listing.status) === 'disponivel').length;
-
-  async function toggleProfile(profile) {
-    if (pending) return;
-    setError('');
-    setPending({ id: profile.id, type: 'profile' });
-    try {
-      await onToggleProfile(profile);
-    } catch (err) {
-      setError(errorMessage(err, 'Não foi possível alterar o status da marcenaria.'));
-    } finally {
-      setPending(null);
-    }
-  }
-
-  async function deleteListing(listing) {
-    if (pending || !window.confirm('Deseja excluir este anúncio?')) return;
-    setError('');
-    setPending({ id: listing.id, type: 'listing' });
-    try {
-      await onDelete(listing.id);
-    } catch (err) {
-      setError(errorMessage(err, 'Não foi possível excluir o anúncio.'));
-    } finally {
-      setPending(null);
-    }
-  }
-
-  return (
-    <div className="page-container">
-      <div className="page-heading">
-        <div>
-          <h1>Administração</h1>
-          <p className="muted">Gerencie marcenarias e anúncios.</p>
-        </div>
-      </div>
-      <Alert>{error}</Alert>
-      {loading ? (
-        <p className="loading" role="status">Carregando dados...</p>
-      ) : (
-        <>
-          <section className="admin-stats" aria-label="Resumo">
-            <div className="stat-card"><span>Marcenarias</span><strong>{profileItems.length}</strong></div>
-            <div className="stat-card"><span>Anúncios</span><strong>{listingItems.length}</strong></div>
-            <div className="stat-card"><span>Disponíveis</span><strong>{availableCount}</strong></div>
-          </section>
-          <section className="panel" aria-labelledby="admin-profiles-title">
-            <h2 id="admin-profiles-title">Marcenarias</h2>
-            {profileItems.length === 0 ? (
-              <p className="empty-state">Nenhuma marcenaria cadastrada.</p>
-            ) : (
-              <div className="table-wrap">
-                <table className="data-table">
-                  <thead><tr><th scope="col">Nome</th><th scope="col">E-mail</th><th scope="col">Cidade</th><th scope="col">Bairro</th><th scope="col">Status</th><th scope="col">Ações</th></tr></thead>
-                  <tbody>
-                    {profileItems.map((profile) => (
-                      <tr key={profile.id}>
-                        <td>{profile.nome || 'Não informado'}</td>
-                        <td>{profile.email || 'Não informado'}</td>
-                        <td>{profile.cidade || 'Não informada'}</td>
-                        <td>{profile.bairro || 'Não informado'}</td>
-                        <td>{profile.ativo ? 'Ativa' : 'Inativa'}</td>
-                        <td>
-                          <button className="button outline small" type="button" disabled={Boolean(pending)} onClick={() => toggleProfile(profile)} aria-label={`${profile.ativo ? 'Desativar' : 'Ativar'} ${profile.nome || 'marcenaria'}`}>
-                            {pending?.type === 'profile' && pending.id === profile.id ? 'Aguarde...' : (profile.ativo ? 'Desativar' : 'Ativar')}
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
-          <section className="panel" aria-labelledby="admin-listings-title">
-            <h2 id="admin-listings-title">Todos os anúncios</h2>
-            {listingItems.length === 0 ? (
-              <p className="empty-state">Nenhum anúncio cadastrado.</p>
-            ) : (
-              <div className="list-stack">
-                {listingItems.map((listing) => (
-                  <article className="manage-card" key={listing.id}>
-                    <ListingImage listing={listing} />
-                    <div className="manage-content">
-                      <ListingDetails listing={listing} />
-                      <div className="manage-actions">
-                        <button className="button danger small" type="button" disabled={Boolean(pending)} onClick={() => deleteListing(listing)} aria-label={`Excluir anúncio de ${listing.material || 'material'}`}>
-                          <Trash2 size={16} aria-hidden="true" /> {pending?.type === 'listing' && pending.id === listing.id ? 'Excluindo...' : 'Excluir'}
-                        </button>
-                      </div>
-                    </div>
-                  </article>
-                ))}
-              </div>
-            )}
-          </section>
-        </>
-      )}
     </div>
   );
 }

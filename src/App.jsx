@@ -2,8 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { ArrowRight, Layers3, LogOut, Menu, Plus, Search, X } from 'lucide-react'
 import { HomePage, SearchPage, DetailsPage } from './CatalogViews.jsx'
-import { LoginPage, RegisterPage, MyListingsPage, ListingFormPage, AdminPage } from './AccountViews.jsx'
+import { LoginPage, RegisterPage, ForgotPasswordPage, UpdatePasswordPage, MyListingsPage, ListingFormPage } from './AccountViews.jsx'
 import { CartPage, NegotiationsPage } from './CartViews.jsx'
+import { AdminPage } from './AdminViews.jsx'
 import { ensureSupabase, isConfigured, messageFromError, supabase } from './supabase.js'
 import * as api from './api.js'
 
@@ -96,9 +97,13 @@ function Header({ auth, onLogout }) {
   const [open, setOpen] = useState(false)
   const location = useLocation()
   useEffect(() => { setOpen(false) }, [location.pathname])
+  const restricted = Boolean(auth.session && auth.profile && (!auth.profile.ativo || auth.profile.bloqueado))
   return <header className="site-header"><div className="header-inner"><Logo /><nav className={`header-nav ${open ? 'is-open' : ''}`} aria-label="Navegação principal">
     <Link className="nav-link" to="/buscar">Buscar sobras</Link>
-    {auth.session ? <>
+    {auth.session ? restricted ? <>
+      <span className="nav-link nav-blocked">{auth.profile.bloqueado ? 'Conta bloqueada' : 'Conta inativa'}</span>
+      <button className="nav-link nav-logout" type="button" onClick={onLogout}><LogOut size={16} /> Sair</button>
+    </> : <>
       {auth.profile?.role === 'admin' ? <Link className="nav-link" to="/administracao">Administração</Link> : <>
         <Link className="nav-link" to="/minhas-sobras">Minhas sobras</Link>
         <Link className="nav-link" to="/carrinho">Carrinho</Link>
@@ -120,7 +125,8 @@ function Protected({ auth, admin = false, children }) {
   if (auth.initializing || auth.profileLoading || (auth.session && !auth.profile && !auth.profileError)) return <div className="page-container loading">Carregando sua conta...</div>
   if (!auth.session) return <Navigate to="/entrar" state={{ from: location.pathname }} replace />
   if (auth.profileError) return <div className="page-container section"><div className="alert error">{auth.profileError}</div></div>
-  if (!auth.profile?.ativo) return <div className="page-container section"><div className="alert error">Esta marcenaria está desativada. Entre em contato com a administração.</div></div>
+  if (auth.profile?.bloqueado) return <div className="page-container section"><div className="alert error">Esta conta está bloqueada pela administração. Entre em contato com o suporte.</div></div>
+  if (!auth.profile?.ativo) return <div className="page-container section"><div className="alert error">Esta conta está desativada. Entre em contato com a administração.</div></div>
   if (admin && auth.profile.role !== 'admin') return <div className="page-container section"><div className="alert error">Você não tem permissão para acessar esta página.</div></div>
   if (!admin && auth.profile.role === 'admin') return <Navigate to="/administracao" replace />
   return children
@@ -150,8 +156,8 @@ function DetailsRoute({ auth }) {
       navigate('/entrar', { state: { from: `/sobras/${listing.id}`, reason: 'cart' } })
       return
     }
-    if (!auth.profile?.ativo || auth.profile.role !== 'marcenaria') {
-      setReserveError('É necessário ter uma conta ativa para reservar esta sobra.')
+    if (!auth.profile?.ativo || auth.profile.bloqueado || auth.profile.role !== 'marcenaria') {
+      setReserveError('É necessário ter uma conta ativa e não bloqueada para reservar esta sobra.')
       return
     }
     setReserveError('')
@@ -207,17 +213,38 @@ function ReservationsRoute({ auth, seller = false }) {
   }
   async function setPrice(id, price) { await api.setReservationPrice(id, price) }
   const props = { reservations, userId, loading, error, onLoadMessages: api.getMessages, onSendMessage: api.sendMessage }
-  return seller ? <NegotiationsPage {...props} onSetPrice={setPrice} onRefresh={refresh} /> : <CartPage {...props} onRemove={remove} />;
+  return seller ? <NegotiationsPage {...props} onSetPrice={setPrice} onRefresh={refresh} /> : <CartPage {...props} onRemove={remove} onSimulate={api.simulateCheckout} onRefresh={refresh} />;
 }
 
-function AdminRoute() {
+function AdminRoute({ auth }) {
   const { data, loading, error, refresh } = useData(async () => {
-    const [profiles, listings] = await Promise.all([api.getAdminProfiles(), api.getAdminListings()])
-    return { profiles, listings }
+    const [profiles, listings, summary, sellers, movements, reservations, commissionRate] = await Promise.all([
+      api.getAdminProfiles(),
+      api.getAdminListings(),
+      api.getAdminSummary(),
+      api.getAdminSellerBalances(),
+      api.getAdminMovements(),
+      api.getAdminReservations(),
+      api.getCommissionRate(),
+    ])
+    return { profiles, listings, summary, sellers, movements, reservations, commissionRate }
   }, [])
-  async function toggle(profile) { await api.toggleProfile(profile); await refresh() }
-  async function remove(id) { await api.deleteListing(id); await refresh() }
-  return <>{error && <div className="page-container section"><div className="alert error">{error}</div></div>}<AdminPage profiles={data?.profiles || []} listings={data?.listings || []} loading={loading} onToggleProfile={toggle} onDelete={remove} /></>
+  const actions = {
+    toggleProfile: api.toggleProfile,
+    deleteListing: api.deleteListing,
+    setListingBlocked: api.setListingBlocked,
+    setAccountBlocked: api.setAccountBlocked,
+    setCommissionRate: api.setCommissionRate,
+    markCommissionReceived: api.markCommissionReceived,
+    setDelivery: api.setDelivery,
+    setPayoutBlocked: api.setPayoutBlocked,
+    releasePayout: api.releasePayout,
+    markPayoutPaid: api.markPayoutPaid,
+    createAdminAccount: api.createAdminAccount,
+    changeAccountPassword: api.changeAccountPassword,
+    requestPasswordReset: api.requestPasswordReset,
+  }
+  return <>{error && <div className="page-container section"><div className="alert error">{error}</div></div>}<AdminPage profiles={data?.profiles || []} listings={data?.listings || []} summary={data?.summary} sellers={data?.sellers || []} movements={data?.movements || []} reservations={data?.reservations || []} commissionRate={data?.commissionRate} currentUserId={auth.session.user.id} loading={loading} actions={actions} onRefresh={refresh} /></>
 }
 
 function App() {
@@ -242,13 +269,15 @@ function App() {
     <Route path="/buscar" element={<SearchRoute auth={auth} />} />
     <Route path="/sobras/:id" element={<DetailsRoute auth={auth} />} />
     <Route path="/entrar" element={<LoginPage onLogin={login} />} />
+    <Route path="/esqueci-senha" element={<ForgotPasswordPage onResetPassword={api.requestPasswordReset} />} />
+    <Route path="/atualizar-senha" element={<UpdatePasswordPage auth={auth} onUpdatePassword={api.updatePassword} />} />
     <Route path="/cadastro" element={<RegisterPage onSignup={signup} />} />
     <Route path="/minhas-sobras" element={<Protected auth={auth}><MyListingsRoute auth={auth} /></Protected>} />
     <Route path="/carrinho" element={<Protected auth={auth}><ReservationsRoute auth={auth} /></Protected>} />
     <Route path="/negociacoes" element={<Protected auth={auth}><ReservationsRoute auth={auth} seller /></Protected>} />
     <Route path="/sobras/nova" element={<Protected auth={auth}><FormRoute auth={auth} /></Protected>} />
     <Route path="/sobras/:id/editar" element={<Protected auth={auth}><FormRoute auth={auth} edit /></Protected>} />
-    <Route path="/administracao" element={<Protected auth={auth} admin><AdminRoute /></Protected>} />
+    <Route path="/administracao" element={<Protected auth={auth} admin><AdminRoute auth={auth} /></Protected>} />
     <Route path="*" element={<div className="page-container section empty-state"><Search size={30} /><h1>Página não encontrada</h1><Link className="button primary" to="/">Voltar ao início</Link></div>} />
   </Routes></div><Footer /></div>
 }

@@ -102,8 +102,7 @@ export async function getOwnListing(id, userId) {
 
 export async function getAdminProfiles() {
   const client = ensureSupabase()
-  const rows = await allPages(() => client.rpc('admin_usuarios').order('created_at', { ascending: false }).order('id', { ascending: false }))
-  return rows.filter((profile) => profile.role === 'marcenaria')
+  return allPages(() => client.rpc('admin_usuarios').order('created_at', { ascending: false }).order('id', { ascending: false }))
 }
 
 export async function getAdminListings() {
@@ -112,10 +111,120 @@ export async function getAdminListings() {
   return hydrate(rows)
 }
 
+const financialFields = [
+  'preco_base', 'preco_final', 'percentual_comissao', 'valor_comissao', 'valor_repasse',
+  'repasse_previsto', 'repasse_bloqueado', 'repasse_liberado', 'repasse_pago', 'valor',
+]
+
+function normalizeFinancialRow(row) {
+  const normalized = { ...row }
+  for (const field of financialFields) {
+    if (normalized[field] != null) normalized[field] = Number(normalized[field])
+  }
+  return normalized
+}
+
+export async function getAdminSummary() {
+  const { data, error } = await ensureSupabase().rpc('admin_resumo_financeiro').single()
+  if (error) fail(error)
+  return Object.fromEntries(Object.entries(data).map(([key, value]) => [key, Number(value)]))
+}
+
+export async function getAdminSellerBalances() {
+  const rows = await allPages(() => ensureSupabase().rpc('admin_saldos_marcenarias').order('nome').order('id'))
+  return rows.map(normalizeFinancialRow)
+}
+
+export async function getAdminMovements() {
+  const rows = await allPages(() => ensureSupabase().rpc('admin_movimentacoes_financeiras').order('created_at', { ascending: false }).order('id', { ascending: false }))
+  return rows.map(normalizeFinancialRow)
+}
+
+export async function getAdminReservations() {
+  const rows = await allPages(() => ensureSupabase().rpc('admin_reservas_financeiras').order('created_at', { ascending: false }).order('id', { ascending: false }))
+  return rows.map(normalizeFinancialRow)
+}
+
 export async function getCommissionRate() {
   const { data, error } = await ensureSupabase().from('configuracoes_app').select('comissao_percentual').eq('id', true).single()
   if (error) fail(error)
   return Number(data.comissao_percentual)
+}
+
+export async function setCommissionRate(rate) {
+  const { error } = await ensureSupabase().rpc('admin_definir_comissao', { p_percentual: rate })
+  if (error) fail(error)
+}
+
+export async function simulateCheckout(id) {
+  const { error } = await ensureSupabase().rpc('simular_finalizacao_compra', { p_reserva_id: id })
+  if (error) fail(error)
+}
+
+export async function setListingBlocked(id, blocked, reason = '') {
+  const { error } = await ensureSupabase().rpc('admin_definir_bloqueio_anuncio', { p_anuncio_id: id, p_bloqueado: blocked, p_motivo: reason })
+  if (error) fail(error)
+}
+
+export async function setAccountBlocked(id, blocked, reason = '') {
+  const { error } = await ensureSupabase().rpc('admin_definir_bloqueio_conta', { p_usuario_id: id, p_bloqueado: blocked, p_motivo: reason })
+  if (error) fail(error)
+}
+
+export async function markCommissionReceived(id, observation = '') {
+  const { error } = await ensureSupabase().rpc('admin_marcar_comissao_recebida', { p_reserva_id: id, p_observacao: observation })
+  if (error) fail(error)
+}
+
+export async function setDelivery(id, delivered, observation = '') {
+  const { error } = await ensureSupabase().rpc('admin_definir_entrega', { p_reserva_id: id, p_entregue: delivered, p_observacao: observation })
+  if (error) fail(error)
+}
+
+export async function setPayoutBlocked(id, blocked, reason = '') {
+  const { error } = await ensureSupabase().rpc('admin_definir_repasse_bloqueado', { p_reserva_id: id, p_bloqueado: blocked, p_motivo: reason })
+  if (error) fail(error)
+}
+
+export async function releasePayout(id) {
+  const { error } = await ensureSupabase().rpc('admin_liberar_repasse', { p_reserva_id: id })
+  if (error) fail(error)
+}
+
+export async function markPayoutPaid(id, observation = '') {
+  const { error } = await ensureSupabase().rpc('admin_marcar_repasse_pago', { p_reserva_id: id, p_observacao: observation })
+  if (error) fail(error)
+}
+
+async function adminAccountAction(action, values) {
+  const { data, error } = await ensureSupabase().functions.invoke('admin-accounts', { body: { action, ...values } })
+  if (error) {
+    let responseError = error
+    if (typeof error.context?.json === 'function') {
+      try { responseError = await error.context.json() } catch { responseError = error }
+    }
+    fail(responseError)
+  }
+  return data
+}
+
+export function createAdminAccount(values) {
+  return adminAccountAction('create-admin', values)
+}
+
+export function changeAccountPassword(userId, password) {
+  return adminAccountAction('change-password', { usuario_id: userId, senha: password })
+}
+
+export async function requestPasswordReset(email) {
+  const { error } = await ensureSupabase().auth.resetPasswordForEmail(email.trim(), { redirectTo: `${window.location.origin}/atualizar-senha` })
+  if (error) fail(error)
+}
+
+export async function updatePassword(password) {
+  const { data, error } = await ensureSupabase().auth.updateUser({ password })
+  if (error) fail(error)
+  return data
 }
 
 export async function addToCart(id) {

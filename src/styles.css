@@ -1314,7 +1314,7 @@ textarea.field-input, .field textarea {
   box-shadow: var(--shadow-sm);
 }
 
-.stat-card :is(h2, h3, p, dt) {
+.stat-card :is(h2, h3, p, dt, span) {
   margin-bottom: 0.45rem;
   color: var(--color-muted);
   font-family: var(--font-sans);
@@ -1330,6 +1330,108 @@ textarea.field-input, .field textarea {
   font-size: clamp(1.5rem, 3vw, 2rem);
   font-weight: 800;
   line-height: 1.1;
+}
+
+.admin-heading, .panel-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.admin-heading .button {
+  flex: 0 1 auto;
+}
+
+.admin-page > .panel, .admin-config-grid, .admin-counts {
+  margin-top: 1.25rem;
+}
+
+.admin-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  margin-block: 1.25rem;
+}
+
+.admin-tabs .button {
+  flex: 1 1 10rem;
+}
+
+.admin-stats .stat-card:first-child {
+  border-color: var(--color-forest);
+  background: var(--color-forest);
+}
+
+.admin-stats .stat-card:first-child :is(span, strong) {
+  color: #fff;
+}
+
+.admin-counts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.admin-counts span {
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sm);
+  color: var(--color-muted);
+  background: var(--color-paper);
+  font-size: 0.875rem;
+}
+
+.admin-counts strong {
+  color: var(--color-forest-deep);
+}
+
+.panel-heading h2 {
+  margin: 0;
+}
+
+.admin-action-stack {
+  display: flex;
+  min-width: 11rem;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.45rem;
+}
+
+.admin-inline-form {
+  min-width: min(100%, 32rem);
+  padding: 1rem;
+  border: 1px solid #c7d8c8;
+  border-radius: var(--radius);
+  background: #f4f8f1;
+}
+
+.admin-inline-form .manage-actions {
+  margin-top: 0.75rem;
+}
+
+.admin-reason {
+  display: block;
+  max-width: 18rem;
+  margin-top: 0.45rem;
+  color: var(--color-muted);
+  font-size: 0.78rem;
+  line-height: 1.4;
+}
+
+.admin-config-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.25rem;
+}
+
+.admin-form > .button {
+  margin-top: 1rem;
+}
+
+.admin-reservations-table {
+  min-width: 72rem;
 }
 
 .table-wrap {
@@ -1595,6 +1697,10 @@ textarea.field-input, .field textarea {
   .admin-stats {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
+
+  .admin-counts {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
 
 @media (min-width: 1050px) {
@@ -1610,6 +1716,11 @@ textarea.field-input, .field textarea {
   .manage-actions {
     grid-column: auto;
     justify-content: flex-end;
+  }
+
+  .admin-config-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
   }
 }
 

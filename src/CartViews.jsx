@@ -262,24 +262,27 @@ function ReservationCard({ reservation, userId, isSeller, open, onToggle, onRemo
           <MessageCircle size={16} aria-hidden="true" /> {open ? 'Fechar conversa' : 'Abrir conversa'}
           <span className="sr-only"> da reserva de {material}, código {reservation.id}</span>
         </button>
-        {!isSeller && (
+        {!isSeller && !reservation.compra_finalizada && (
           <button className="button danger small" type="button" disabled={removalPending} onClick={onRemove}>
             <Trash2 size={16} aria-hidden="true" /> {removing ? 'Removendo...' : 'Remover do carrinho'}
             <span className="sr-only">: {material}, reserva {reservation.id}</span>
           </button>
         )}
+        {!isSeller && reservation.compra_finalizada && <span className="badge sold">Finalização simulada</span>}
       </div>
       {open && <Conversation key={`${userId}:${reservation.id}`} id={chatId} reservation={reservation} userId={userId} isSeller={isSeller} onLoadMessages={onLoadMessages} onSendMessage={onSendMessage} />}
     </article>
   );
 }
 
-function ReservationsPage({ reservations, userId, loading, error, onRemove, onLoadMessages, onSendMessage, isSeller, onSetPrice, onRefresh }) {
+function ReservationsPage({ reservations, userId, loading, error, onRemove, onLoadMessages, onSendMessage, isSeller, onSetPrice, onRefresh, onSimulate }) {
   const [openId, setOpenId] = useState(null);
   const [removingId, setRemovingId] = useState(null);
   const [removalError, setRemovalError] = useState(null);
-  const [simulationKey, setSimulationKey] = useState(null);
+  const [simulation, setSimulation] = useState(null);
+  const [simulating, setSimulating] = useState(false);
   const removalPending = useRef(false);
+  const simulationPending = useRef(false);
   const items = Array.isArray(reservations)
     ? reservations.filter((reservation) => reservation && hasValue(reservation.id) && reservation.estado === 'ativa' && sameId(isSeller ? reservation.vendedor_id : reservation.comprador_id, userId))
     : [];
@@ -287,14 +290,46 @@ function ReservationsPage({ reservations, userId, loading, error, onRemove, onLo
   const missingPrice = pricedItems.length !== items.length;
   const total = pricedItems.reduce((sum, item) => sum + item.preco_final, 0);
   const currentKey = JSON.stringify([userId, items.map((item) => [item.id, item.preco_final])]);
-  const canSimulate = !loading && !error && items.length > 0 && !missingPrice && removingId === null;
+  const canSimulate = !loading && !error && items.length > 0 && !missingPrice && removingId === null && !simulating;
+
+  async function simulateCheckout() {
+    if (!canSimulate || simulationPending.current) return;
+    simulationPending.current = true;
+    setSimulating(true);
+    setSimulation(null);
+    let completed = 0;
+    try {
+      for (const reservation of items.filter((item) => !item.compra_finalizada)) {
+        await onSimulate(reservation.id);
+        completed += 1;
+      }
+      await onRefresh();
+      setSimulation({
+        key: currentKey,
+        type: 'success',
+        message: completed
+          ? `Finalização simulada registrada para ${completed} ${completed === 1 ? 'reserva' : 'reservas'}. Nada foi pago, depositado ou vendido. As reservas foram mantidas e os valores previstos já aparecem no controle administrativo. Frete não incluído; negocie pelo chat.`
+          : 'Todas as reservas já tinham a finalização simulada registrada. Nada foi pago, depositado ou vendido.',
+      });
+    } catch (caught) {
+      await onRefresh();
+      setSimulation({
+        key: currentKey,
+        type: 'error',
+        message: `${completed ? `${completed} reserva(s) foram registradas antes da falha. ` : ''}${errorMessage(caught, 'Não foi possível registrar a simulação.')} Confira o carrinho antes de tentar novamente.`,
+      });
+    } finally {
+      simulationPending.current = false;
+      setSimulating(false);
+    }
+  }
 
   async function removeReservation(reservation) {
     if (removalPending.current || !window.confirm(`Remover a reserva de ${displayValue(reservation.material, 'material')} do carrinho?`)) return;
     removalPending.current = true;
     setRemovingId(reservation.id);
     setRemovalError(null);
-    setSimulationKey(null);
+    setSimulation(null);
     try {
       await onRemove(reservation.id);
       setOpenId((current) => sameId(current, reservation.id) ? null : current);
@@ -347,10 +382,10 @@ function ReservationsPage({ reservations, userId, loading, error, onRemove, onLo
               <div className="cart-total"><span>{missingPrice ? 'Subtotal dos valores informados' : 'Total dos itens'}</span><strong>{pricedItems.length ? money(total) : 'Nenhum valor informado'}</strong></div>
               {missingPrice && <p className="reservation-note">Há preço a negociar. Combine o valor pelo chat antes de simular a finalização.</p>}
               <p className="muted">O frete é negociado pelo chat e não está incluído no total.</p>
-              <p className="muted">A finalização é apenas uma simulação; não realiza pagamento nem altera as reservas.</p>
-              <button className="button primary" type="button" disabled={!canSimulate} onClick={() => setSimulationKey(currentKey)}>Simular finalização</button>
-              {canSimulate && simulationKey === currentKey && (
-                <div className="alert info" role="status"><strong>Simulação concluída.</strong> Nada foi pago, depositado ou vendido. Nenhuma reserva foi removida. Frete não incluído; negocie pelo chat.</div>
+              <p className="muted">A simulação registra os valores previstos no controle administrativo, sem emitir cobrança, confirmar pagamento ou alterar as reservas.</p>
+              <button className="button primary" type="button" disabled={!canSimulate} onClick={simulateCheckout}>{simulating ? 'Registrando simulação...' : 'Simular finalização'}</button>
+              {simulation?.key === currentKey && (
+                <div className={`alert ${simulation.type === 'error' ? 'error' : 'info'}`} role={simulation.type === 'error' ? 'alert' : 'status'}>{simulation.message}</div>
               )}
             </aside>
           )}
@@ -360,8 +395,8 @@ function ReservationsPage({ reservations, userId, loading, error, onRemove, onLo
   );
 }
 
-export function CartPage({ reservations, userId, loading, error, onRemove, onLoadMessages, onSendMessage }) {
-  return <ReservationsPage reservations={reservations} userId={userId} loading={loading} error={error} onRemove={onRemove} onLoadMessages={onLoadMessages} onSendMessage={onSendMessage} isSeller={false} />;
+export function CartPage({ reservations, userId, loading, error, onRemove, onLoadMessages, onSendMessage, onSimulate, onRefresh }) {
+  return <ReservationsPage reservations={reservations} userId={userId} loading={loading} error={error} onRemove={onRemove} onLoadMessages={onLoadMessages} onSendMessage={onSendMessage} onSimulate={onSimulate} onRefresh={onRefresh} isSeller={false} />;
 }
 
 export function NegotiationsPage({ reservations, userId, loading, error, onLoadMessages, onSendMessage, onSetPrice, onRefresh }) {
